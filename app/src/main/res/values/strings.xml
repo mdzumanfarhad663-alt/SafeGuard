@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">SafeGuard reads the browser address bar to block adult websites, and stops SafeGuard from being switched off or uninstalled without the PIN. Nothing is stored or sent off the phone.</string>
+</resources>
