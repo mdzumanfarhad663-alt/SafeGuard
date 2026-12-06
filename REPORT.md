@@ -1,5 +1,15 @@
 # SafeGuard: Build Report
 
+## v1.3 changes
+
+**Custom unlock delay, up to 30 days:**
+- Settings > Unlock delay: presets Off / 30 min / 1 h / 1 day / 7 days, or a custom value in minutes, hours or days (max 30 days).
+- Delays of 1 day or more ask for confirmation first.
+- The wait now **survives reboots**: time is counted on the monotonic clock and added up across restarts. Time while the phone is off is not counted. Changing the date or time does not skip it.
+- Confirm window: 10 minutes for delays up to 1 hour, 24 hours for longer delays.
+- Shortening the delay still needs the full current wait. With 7 days set, going back to 30 minutes takes 7 days.
+- Removing custom blocked domains or keywords, and removing Device Owner, now need "Unlock 5 min" first, so they also go through the delay.
+
 ## v1.2 changes
 
 **Unlock delay (cooling-off period):**

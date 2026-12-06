@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = (System.getenv("SG_VERSION_CODE") ?: "1").toInt()
-        versionName = "1.2"
+        versionName = "1.3"
     }
 
     // Release signing: env vars (CI) or ../keys/keystore.properties (local). Never commit keys.

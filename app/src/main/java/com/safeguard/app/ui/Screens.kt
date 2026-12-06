@@ -327,12 +327,20 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
 
         DelaySetting(status) { tick++ }
 
+        val canWeaken = key(tick) { !status.strict && (UnlockDelay.delayMinutes == 0 || PinManager.isUnlocked()) }
+        if (!canWeaken && !status.strict) {
+            Text(
+                "Removing blocked items needs \"Unlock 5 min\" first (it uses the unlock delay).",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
         EditableList(
             title = "Custom blocked domains",
             hint = "example.com",
             items = { SecureStore.customDomains },
             save = { SecureStore.customDomains = it; Blocklist.reloadCustom() },
-            canRemove = !status.strict,
+            canRemove = canWeaken,
             normalize = { it.trim().lowercase().removePrefix("http://").removePrefix("https://").substringBefore('/') },
             valid = { it.contains('.') && !it.contains(' ') }
         )
@@ -341,12 +349,12 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
             hint = "keyword",
             items = { SecureStore.customKeywords },
             save = { SecureStore.customKeywords = it; Blocklist.reloadKeywords(ctx) },
-            canRemove = !status.strict,
+            canRemove = canWeaken,
             normalize = { it.trim().lowercase() },
             valid = { it.length >= 3 }
         )
         ChangePin()
-        if (status.deviceOwner && !status.strict) {
+        if (status.deviceOwner && canWeaken) {
             Section("Device Owner") {
                 Text("Removing Device Owner turns off the uninstall, safe mode and factory reset blocks.")
                 OutlinedButton(onClick = {
@@ -551,11 +559,6 @@ private fun perform(action: UnlockDelay.Action, actions: UiActions) {
     actions.refresh()
 }
 
-private fun mmss(ms: Long): String {
-    val s = ms / 1000
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
-}
-
 @Composable
 private fun DelayedActions(status: Status, actions: UiActions, onChange: () -> Unit) {
     var now by remember { mutableLongStateOf(0L) }
@@ -572,13 +575,13 @@ private fun DelayedActions(status: Status, actions: UiActions, onChange: () -> U
             when (state) {
                 is UnlockDelay.State.Waiting -> {
                     Text("Cooling off: ${state.action.label}", fontWeight = FontWeight.Bold)
-                    Text(mmss(state.leftMs), fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                    Text("Take a breath. Do you still want this when the timer ends? Restarting the phone cancels the request.")
+                    Text(UnlockDelay.formatLeft(state.leftMs), fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                    Text("Take a breath. Do you still want this when the timer ends? Restarting the phone does not cancel or skip it.")
                     OutlinedButton(onClick = { UnlockDelay.cancel(); onChange() }) { Text("Cancel request") }
                 }
                 is UnlockDelay.State.Ready -> {
                     Text("Ready: ${state.action.label}", fontWeight = FontWeight.Bold)
-                    Text("Confirm with your PIN within ${mmss(state.expiresInMs)}, or the request expires.")
+                    Text("Confirm with your PIN within ${UnlockDelay.formatLeft(state.expiresInMs)}, or the request expires.")
                     Row {
                         Button(onClick = { askPin = true }) { Text("Confirm with PIN") }
                         Spacer(Modifier.width(8.dp))
@@ -605,30 +608,88 @@ private fun DelayedActions(status: Status, actions: UiActions, onChange: () -> U
 @Composable
 private fun DelaySetting(status: Status, onChange: () -> Unit) {
     var msg by remember { mutableStateOf<String?>(null) }
+    var amount by remember { mutableStateOf("") }
+    var unit by remember { mutableIntStateOf(1440) } // minutes per unit: 1, 60, 1440
+    var confirmMinutes by remember { mutableStateOf<Int?>(null) }
+    val current = UnlockDelay.delayMinutes
+
+    fun apply(m: Int) {
+        if (m == current) return
+        if (m > current && m >= 24 * 60) { confirmMinutes = m; return }
+        msg = if (UnlockDelay.changeDelay(m)) "Delay set to ${UnlockDelay.format(m)}"
+        else "Shorter delay requested. It applies after the current ${UnlockDelay.format(current)} wait."
+        onChange()
+    }
+
     Section("Unlock delay") {
-        val current = UnlockDelay.delayMinutes
+        Text("Current: ${UnlockDelay.format(current)}", fontWeight = FontWeight.Bold)
         Text(
-            "Waiting time before you can stop protection, unlock, or turn off uninstall protection. " +
-                "Making it longer applies at once. Making it shorter needs the current wait."
+            "Waiting time before you can stop protection, unlock, remove blocked items or turn off uninstall protection. " +
+                "A longer delay applies at once. A shorter one only applies after the current wait. Up to 30 days."
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            UnlockDelay.CHOICES.forEach { m ->
+            UnlockDelay.PRESETS.forEach { m ->
                 FilterChip(
                     selected = current == m,
                     enabled = !status.strict,
-                    onClick = {
-                        if (m != current) {
-                            msg = if (UnlockDelay.changeDelay(m)) "Delay set to ${if (m == 0) "off" else "$m min"}"
-                            else "Shorter delay requested. It applies after the current $current min wait."
-                            onChange()
-                        }
-                    },
-                    label = { Text(if (m == 0) "Off" else "$m") }
+                    onClick = { apply(m) },
+                    label = { Text(if (m == 0) "Off" else UnlockDelay.format(m)) }
                 )
             }
         }
-        Text("Minutes. Current: ${if (current == 0) "off" else "$current min"}", style = MaterialTheme.typography.bodySmall)
+        Text("Custom", fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { v -> amount = v.filter { it.isDigit() }.take(5) },
+                singleLine = true,
+                enabled = !status.strict,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(90.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            listOf(1 to "min", 60 to "hours", 1440 to "days").forEach { (mult, name) ->
+                FilterChip(
+                    selected = unit == mult, enabled = !status.strict,
+                    onClick = { unit = mult }, label = { Text(name) },
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+            }
+        }
+        Button(enabled = !status.strict, onClick = {
+            val n = amount.toIntOrNull()
+            val m = n?.toLong()?.times(unit)
+            if (m == null || m > UnlockDelay.MAX_MIN) msg = "Enter a value up to 30 days"
+            else apply(m.toInt())
+        }) { Text("Set custom delay") }
+        Text(
+            "Time while the phone is switched off does not count. Changing the date or time does not skip the wait.",
+            style = MaterialTheme.typography.bodySmall
+        )
         msg?.let { Text(it) }
+    }
+
+    confirmMinutes?.let { m ->
+        AlertDialog(
+            onDismissRequest = { confirmMinutes = null },
+            title = { Text("Set delay to ${UnlockDelay.format(m)}?") },
+            text = {
+                Text(
+                    "From now on, stopping protection, unlocking, removing blocked items or turning off uninstall " +
+                        "protection will take ${UnlockDelay.format(m)} of waiting. Making the delay shorter again " +
+                        "also takes ${UnlockDelay.format(m)}."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    UnlockDelay.changeDelay(m)
+                    msg = "Delay set to ${UnlockDelay.format(m)}"
+                    confirmMinutes = null
+                    onChange()
+                }) { Text("Set delay", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmMinutes = null }) { Text("Cancel") } }
+        )
     }
 }
 
