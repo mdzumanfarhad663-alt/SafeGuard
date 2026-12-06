@@ -29,6 +29,10 @@ object VpnController {
     }
 
     fun stop(ctx: Context) {
+        if (com.safeguard.app.security.StrictMode.isActive()) {
+            Log.w(TAG, "Stop refused: strict mode active")
+            return
+        }
         SecureStore.userStopped = true
         try {
             ctx.startService(Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))

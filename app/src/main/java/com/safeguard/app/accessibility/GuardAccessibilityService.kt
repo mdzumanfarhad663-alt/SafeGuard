@@ -9,6 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.safeguard.app.security.PinManager
 import com.safeguard.app.security.SecureStore
+import com.safeguard.app.security.StrictMode
 import com.safeguard.app.vpn.Blocklist
 import com.safeguard.app.vpn.DnsVpnService
 import com.safeguard.app.vpn.Stats
@@ -55,6 +56,12 @@ class GuardAccessibilityService : AccessibilityService() {
             "clear storage", "clear data", "use safeguard", "always-on", "device admin",
             "disable", "remove", "stop"
         )
+
+        /** Extra screens blocked while strict mode is active (any app, not only SafeGuard). */
+        private val STRICT_SCREENS = listOf(
+            "usb debugging", "wireless debugging", "private dns provider hostname",
+            "erase all data", "factory data reset", "reset to factory"
+        )
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -84,7 +91,7 @@ class GuardAccessibilityService : AccessibilityService() {
             when {
                 BROWSERS.containsKey(pkg) -> checkBrowser(e, pkg)
                 pkg in PROTECTED_PACKAGES || pkg.contains("settings") || pkg.contains("packageinstaller") ->
-                    checkProtected()
+                    checkProtected(pkg)
             }
         } catch (ex: Exception) {
             Log.e(TAG, "event handling failed", ex)
@@ -95,6 +102,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastWatchdog < 60_000) return
         lastWatchdog = now
+        StrictMode.sync(applicationContext)
         if (!DnsVpnService.running && !SecureStore.userStopped) {
             Log.i(TAG, "VPN not running, trying to start it")
             VpnController.start(applicationContext)
@@ -130,14 +138,21 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun checkProtected() {
+    private fun checkProtected(pkg: String) {
         if (PinManager.isUnlocked()) return
         val root = rootInActiveWindow ?: return
         val sb = StringBuilder()
         collectText(root, sb, intArrayOf(0))
         val text = sb.toString().lowercase()
-        if (!text.contains("safeguard")) return
-        if (DANGER.none { text.contains(it) }) return
+        val strict = StrictMode.isActive()
+        val strictHit = strict && (
+            STRICT_SCREENS.any { text.contains(it) } ||
+                (pkg == "com.android.vpndialogs" && !text.contains("safeguard"))
+            )
+        if (!strictHit) {
+            if (!text.contains("safeguard")) return
+            if (DANGER.none { text.contains(it) }) return
+        }
         val now = System.currentTimeMillis()
         if (now - lastAction < 600) return
         lastAction = now

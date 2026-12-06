@@ -61,6 +61,7 @@ object PinManager {
 
     /** Temporary unlock: protection layer lets the user reach App info / uninstall / VPN settings. */
     fun unlockFor(ms: Long) {
+        if (StrictMode.isActive()) return
         val until = maxOf(unlockedUntil(), System.currentTimeMillis() + ms)
         p.edit().putLong("unlock_until", until).apply()
     }
@@ -69,7 +70,7 @@ object PinManager {
 
     fun unlockedUntil(): Long = p.getLong("unlock_until", 0)
 
-    fun isUnlocked(): Boolean = unlockedUntil() > System.currentTimeMillis()
+    fun isUnlocked(): Boolean = !StrictMode.isActive() && unlockedUntil() > System.currentTimeMillis()
 
     private fun hash(pin: String, salt: ByteArray): String {
         val md = MessageDigest.getInstance("SHA-256")

@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Stats.refresh()
+        com.safeguard.app.security.StrictMode.sync(this)
         bump()
         // Status updates arrive a moment after the service starts.
         window.decorView.postDelayed({ bump() }, 1200)

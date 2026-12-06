@@ -1,8 +1,36 @@
 # SafeGuard: Build Report
 
+## v1.1 changes
+
+**Strict mode** (Settings > Strict mode, needs PIN to reach Settings):
+- Pick 1–365 days, confirm. Until it ends, nobody can stop protection, use the temporary unlock, or remove custom domains/keywords, even with the PIN. There is no override and no recovery code.
+- The countdown uses the phone's monotonic clock and boot count. Changing the date or time does not shorten it. Time while the phone is switched off is not counted, so strict mode lasts longer if the phone is off.
+- The accessibility layer also blocks these screens during strict mode: USB/wireless debugging, the Private DNS hostname dialog, factory reset screens, and other apps' VPN consent dialogs.
+- Starting strict mode requires the VPN and the Accessibility service to be on.
+
+**Device Owner support (optional)**, set once over ADB:
+- Always: SafeGuard is forced as Always-on VPN with lockdown.
+- During strict mode: uninstall blocked (`setUninstallBlocked`), plus `DISALLOW_FACTORY_RESET`, `DISALLOW_SAFE_BOOT`, `DISALLOW_DEBUGGING_FEATURES`, `DISALLOW_CONFIG_VPN`, `DISALLOW_CONFIG_PRIVATE_DNS`, `DISALLOW_ADD_USER` and `DISALLOW_USB_FILE_TRANSFER`. These are cleared automatically when strict mode ends.
+- Settings > "Remove Device Owner" is available only when strict mode is off.
+
+**How to make SafeGuard Device Owner** (one time, needs a computer):
+1. On the phone, remove all accounts (Google, Samsung, etc.). Android refuses Device Owner while any account exists.
+2. Settings > About phone > tap Build number 7 times. Then Developer options > USB debugging on.
+3. Install SafeGuard and set the PIN.
+4. Install Android platform-tools on the computer, connect USB, accept the prompt on the phone, and run:
+   `adb shell dpm set-device-owner com.safeguard.app/.admin.AdminReceiver`
+   On success it prints "Success: Device owner set to package…".
+5. Add the accounts back. Turn USB debugging off. Finish the Setup checklist, then start strict mode.
+
+**What still gets around it (v1.1):**
+- Without Device Owner: safe mode, factory reset and ADB still work (Section 4 below).
+- With Device Owner + strict mode: the Settings reset and safe-mode reboot are blocked. A **factory reset from the recovery menu** (hardware keys while powered off) still wipes the phone. No app can block that. After that reset, the Google account lock (FRP) asks for the phone owner's Google account.
+- If the phone owner's Google account is used for Find My Device "Erase", that also wipes the phone.
+
+
 **APK:** `D:\Zuman\Android app\SafeGuard\app\build\outputs\apk\debug\app-debug.apk` (about 16 MB, debug-signed)
 
-Build: `./gradlew assembleDebug` finished with **BUILD SUCCESSFUL**, 0 errors, 0 Kotlin warnings.
+Build (v1.0): `./gradlew assembleDebug` finished with **BUILD SUCCESSFUL**, 0 errors, 0 Kotlin warnings.
 Toolchain: JDK 17 (Temurin), Android SDK platform 34 and build-tools 34.0.0, Gradle 8.7, AGP 8.5.2, Kotlin 1.9.24. The toolchain is in `D:\Zuman\Android app\.toolchain`, with a junction at `C:\sgtc`. The junction exists because the Android SDK tools fail on paths that contain spaces.
 
 The APK was built but **not tested on a real phone or emulator.** Test it on the phone before you rely on it.

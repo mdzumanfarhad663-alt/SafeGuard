@@ -7,6 +7,8 @@ import android.provider.Settings
 import com.safeguard.app.accessibility.GuardAccessibilityService
 import com.safeguard.app.admin.AdminReceiver
 import com.safeguard.app.security.SecureStore
+import com.safeguard.app.security.StrictMode
+import com.safeguard.app.admin.DeviceOwner
 import com.safeguard.app.vpn.DnsVpnService
 
 data class Status(
@@ -15,9 +17,12 @@ data class Status(
     val alwaysOnDetectable: Boolean,
     val accessibility: Boolean,
     val admin: Boolean,
-    val battery: Boolean
+    val battery: Boolean,
+    val strictLeftMs: Long,
+    val deviceOwner: Boolean
 ) {
     val protected get() = vpn && accessibility
+    val strict get() = strictLeftMs > 0
     val allDone get() = vpn && alwaysOn && accessibility && admin && battery
 }
 
@@ -34,7 +39,9 @@ object SystemStatus {
             accessibility = accessibilityEnabled(ctx),
             admin = AdminReceiver.isActive(ctx),
             battery = ctx.getSystemService(PowerManager::class.java)
-                ?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+                ?.isIgnoringBatteryOptimizations(ctx.packageName) == true,
+            strictLeftMs = StrictMode.remainingMs(),
+            deviceOwner = DeviceOwner.isOwner(ctx)
         )
     }
 

@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.safeguard.app.security.PinManager
 import com.safeguard.app.security.SecureStore
+import com.safeguard.app.security.StrictMode
+import com.safeguard.app.admin.DeviceOwner
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 import com.safeguard.app.vpn.Blocklist
 import com.safeguard.app.vpn.Stats
 import java.text.DateFormat
@@ -174,6 +178,22 @@ private fun HomeScreen(status: Status, actions: UiActions, openSetup: () -> Unit
             if (ok) "Protected" else "Not protected",
             fontSize = 32.sp, fontWeight = FontWeight.Bold, color = if (ok) Green else Red
         )
+        if (status.strict) {
+            Spacer(Modifier.height(12.dp))
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Lock, null)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Strict mode: ${StrictMode.formatLeft(status.strictLeftMs)} left. Protection cannot be stopped.",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -228,6 +248,7 @@ private fun SetupScreen(status: Status, actions: UiActions) {
             "Battery optimization off", "Stops Android from killing SafeGuard in the background.",
             status.battery, "Allow"
         ) { actions.openBattery(!status.battery) }
+        DeviceOwnerCard(status.deviceOwner)
         Spacer(Modifier.height(12.dp))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
@@ -264,8 +285,12 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
+        StrictSection(status, actions)
+
         Section("Protection") {
-            if (status.vpn) {
+            if (status.strict) {
+                Text("Strict mode is on. Protection cannot be stopped until it ends.")
+            } else if (status.vpn) {
                 OutlinedButton(onClick = actions::stopVpn, modifier = Modifier.fillMaxWidth()) {
                     Text("Stop protection", color = Red)
                 }
@@ -274,7 +299,9 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
             }
         }
 
-        Section("Temporary unlock") {
+        if (status.strict) Section("Temporary unlock") {
+            Text("Not available during strict mode.")
+        } else Section("Temporary unlock") {
             key(tick) {
                 val unlocked = PinManager.isUnlocked()
                 Text(
@@ -294,6 +321,7 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
             hint = "example.com",
             items = { SecureStore.customDomains },
             save = { SecureStore.customDomains = it; Blocklist.reloadCustom() },
+            canRemove = !status.strict,
             normalize = { it.trim().lowercase().removePrefix("http://").removePrefix("https://").substringBefore('/') },
             valid = { it.contains('.') && !it.contains(' ') }
         )
@@ -302,10 +330,115 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
             hint = "keyword",
             items = { SecureStore.customKeywords },
             save = { SecureStore.customKeywords = it; Blocklist.reloadKeywords(ctx) },
+            canRemove = !status.strict,
             normalize = { it.trim().lowercase() },
             valid = { it.length >= 3 }
         )
         ChangePin()
+        if (status.deviceOwner && !status.strict) {
+            Section("Device Owner") {
+                Text("Removing Device Owner turns off the uninstall, safe mode and factory reset blocks.")
+                OutlinedButton(onClick = {
+                    DeviceOwner.remove(ctx); actions.refresh()
+                }) { Text("Remove Device Owner", color = Red) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrictSection(status: Status, actions: UiActions) {
+    val ctx = LocalContext.current
+    var days by remember { mutableStateOf("5") }
+    var confirm by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Section("Strict mode") {
+        if (status.strict) {
+            Text("ON: ${StrictMode.formatLeft(status.strictLeftMs)} left", fontWeight = FontWeight.Bold, color = Green)
+            Text(
+                "Until it ends, nobody can stop protection, unlock settings or remove blocked items, even with the PIN." +
+                    if (status.deviceOwner) " Uninstall, safe mode, factory reset, USB debugging and VPN changes are blocked by Device Owner." else ""
+            )
+            return@Section
+        }
+        Text("Lock protection for a number of days. There is NO way to end it early, not even with the PIN.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = days,
+                onValueChange = { v -> days = v.filter { it.isDigit() }.take(3) },
+                label = { Text("Days (1-${StrictMode.MAX_DAYS})") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = {
+                val d = days.toIntOrNull()
+                error = when {
+                    d == null || d !in 1..StrictMode.MAX_DAYS -> "Enter 1 to ${StrictMode.MAX_DAYS} days"
+                    !status.vpn -> "Turn on protection first"
+                    !status.accessibility -> "Turn on the Accessibility service first"
+                    else -> { confirm = true; null }
+                }
+            }) { Text("Start") }
+        }
+        error?.let { Text(it, color = Red) }
+        if (!status.deviceOwner) {
+            Text(
+                "Tip: without Device Owner, safe mode and factory reset can still remove SafeGuard. See the Setup tab.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+    if (confirm) {
+        val d = days.toIntOrNull() ?: 0
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Start strict mode for $d days?") },
+            text = { Text("You cannot stop protection, unlock or uninstall SafeGuard for $d days. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    StrictMode.start(ctx, d)
+                    actions.refresh()
+                }) { Text("Start strict mode", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun DeviceOwnerCard(isOwner: Boolean) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (isOwner) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
+                    tint = if (isOwner) Green else MaterialTheme.colorScheme.outline, modifier = Modifier.size(32.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Device Owner (optional, strongest)", fontWeight = FontWeight.SemiBold)
+            }
+            if (isOwner) {
+                Text("Active. Always-on VPN is forced. During strict mode, uninstall, safe mode, factory reset, USB debugging and VPN changes are blocked.")
+            } else {
+                Text(
+                    "Needs a computer with ADB, once. The phone must have NO accounts (remove Google/Samsung accounts first, add them back after).\n" +
+                        "1. Settings > About phone > tap Build number 7 times.\n" +
+                        "2. Developer options > USB debugging on. Connect USB.\n" +
+                        "3. On the computer run:",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                SelectionContainer {
+                    Text(DeviceOwner.ADB_COMMAND, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "4. Add accounts back. Turn USB debugging off.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
 }
 
@@ -325,6 +458,7 @@ private fun EditableList(
     hint: String,
     items: () -> Set<String>,
     save: (Set<String>) -> Unit,
+    canRemove: Boolean,
     normalize: (String) -> String,
     valid: (String) -> Boolean
 ) {
@@ -349,7 +483,7 @@ private fun EditableList(
         list.forEach { item ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item, Modifier.weight(1f))
-                IconButton(onClick = {
+                if (canRemove) IconButton(onClick = {
                     val s = list.toMutableSet().apply { remove(item) }
                     save(s); list = s.sorted()
                 }) { Icon(Icons.Filled.Delete, "Remove") }

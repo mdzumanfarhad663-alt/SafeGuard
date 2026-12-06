@@ -28,7 +28,7 @@ object SecureStore {
     }
 
     var userStopped: Boolean
-        get() = prefs.getBoolean("user_stopped", false)
+        get() = prefs.getBoolean("user_stopped", false) && !StrictMode.isActive()
         set(v) = prefs.edit().putBoolean("user_stopped", v).apply()
 
     /** Manual confirmation of Always-on VPN for Android < 10, where it cannot be detected. */

@@ -60,13 +60,14 @@ class DnsVpnService : VpnService() {
     private var lastAlwaysOnCheck = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        if (intent?.action == ACTION_STOP && !com.safeguard.app.security.StrictMode.isActive()) {
             Log.i(TAG, "Stop requested by user")
             shutdown()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_STOP) Log.w(TAG, "Stop ignored: strict mode active")
         try {
             startInForeground()
         } catch (e: Exception) {

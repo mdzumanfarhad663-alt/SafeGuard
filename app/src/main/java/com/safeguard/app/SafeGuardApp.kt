@@ -13,6 +13,7 @@ class SafeGuardApp : Application() {
         super.onCreate()
         try {
             SecureStore.init(this)
+            com.safeguard.app.security.StrictMode.init(this)
             Stats.init(this)
             Blocklist.loadAsync(this)
             val nm = getSystemService(NotificationManager::class.java)
