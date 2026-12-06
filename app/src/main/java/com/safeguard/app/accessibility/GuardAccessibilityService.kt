@@ -151,6 +151,12 @@ class GuardAccessibilityService : AccessibilityService() {
             )
         if (!strictHit) {
             if (!text.contains("safeguard")) return
+            // Turning ON uninstall protection is always allowed.
+            if (text.contains("activate this device admin") && !text.contains("deactivate")) return
+            // Setup: reach the VPN page to turn on Always-on, but never App info / uninstall.
+            if (PinManager.vpnSetupActive() &&
+                listOf("uninstall", "force stop", "clear storage", "clear data", "deactivate").none { text.contains(it) }
+            ) return
             if (DANGER.none { text.contains(it) }) return
         }
         val now = System.currentTimeMillis()

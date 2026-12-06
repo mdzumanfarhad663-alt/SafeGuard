@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.sp
 import com.safeguard.app.security.PinManager
 import com.safeguard.app.security.SecureStore
 import com.safeguard.app.security.StrictMode
+import com.safeguard.app.security.UnlockDelay
+import com.safeguard.app.admin.AdminReceiver
+import kotlinx.coroutines.delay
 import com.safeguard.app.admin.DeviceOwner
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontFamily
@@ -201,6 +204,8 @@ private fun HomeScreen(status: Status, actions: UiActions, openSetup: () -> Unit
                 Text("blocked requests today")
             }
         }
+        Spacer(Modifier.height(12.dp))
+        UninstallProtectionCard(status, actions)
         Spacer(Modifier.height(16.dp))
         if (!status.vpn) {
             Button(onClick = actions::startVpn, modifier = Modifier.fillMaxWidth()) {
@@ -286,18 +291,22 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
         Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
         StrictSection(status, actions)
+        DelayedActions(status, actions) { tick++ }
 
         Section("Protection") {
             if (status.strict) {
                 Text("Strict mode is on. Protection cannot be stopped until it ends.")
             } else if (status.vpn) {
-                OutlinedButton(onClick = actions::stopVpn, modifier = Modifier.fillMaxWidth()) {
-                    Text("Stop protection", color = Red)
-                }
+                OutlinedButton(
+                    onClick = { request(UnlockDelay.Action.STOP, actions) { tick++ } },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Stop protection", color = Red) }
             } else {
                 Button(onClick = actions::startVpn, modifier = Modifier.fillMaxWidth()) { Text("Start protection") }
             }
         }
+
+        UninstallProtectionSection(status, actions) { tick++ }
 
         if (status.strict) Section("Temporary unlock") {
             Text("Not available during strict mode.")
@@ -309,12 +318,14 @@ private fun SettingsScreen(status: Status, actions: UiActions) {
                     else "Locked. Protected settings screens are blocked."
                 )
                 Row {
-                    Button(onClick = { PinManager.unlockFor(PinManager.UNLOCK_MS); tick++ }) { Text("Unlock 5 min") }
+                    Button(onClick = { request(UnlockDelay.Action.UNLOCK, actions) { tick++ } }) { Text("Unlock 5 min") }
                     Spacer(Modifier.width(8.dp))
                     if (unlocked) OutlinedButton(onClick = { PinManager.lockNow(); tick++ }) { Text("Lock now") }
                 }
             }
         }
+
+        DelaySetting(status) { tick++ }
 
         EditableList(
             title = "Custom blocked domains",
@@ -378,6 +389,7 @@ private fun StrictSection(status: Status, actions: UiActions) {
                     d == null || d !in 1..StrictMode.MAX_DAYS -> "Enter 1 to ${StrictMode.MAX_DAYS} days"
                     !status.vpn -> "Turn on protection first"
                     !status.accessibility -> "Turn on the Accessibility service first"
+                    !status.alwaysOn && !status.deviceOwner -> "Set Always-on VPN first (Setup tab)"
                     else -> { confirm = true; null }
                 }
             }) { Text("Start") }
@@ -514,5 +526,151 @@ private fun ChangePin() {
                 }
             }
         }) { Text("Change PIN") }
+    }
+}
+
+
+/** Runs [action] now if the unlock delay is off, otherwise starts the cooling-off timer. */
+private fun request(action: UnlockDelay.Action, actions: UiActions, onChange: () -> Unit) {
+    if (StrictMode.isActive()) return
+    if (UnlockDelay.delayMinutes == 0) {
+        perform(action, actions)
+    } else {
+        UnlockDelay.request(action)
+    }
+    onChange()
+}
+
+private fun perform(action: UnlockDelay.Action, actions: UiActions) {
+    when (action) {
+        UnlockDelay.Action.STOP -> actions.stopVpn()
+        UnlockDelay.Action.UNLOCK -> PinManager.unlockFor(PinManager.UNLOCK_MS)
+        UnlockDelay.Action.UNINSTALL_OFF -> actions.deactivateAdmin()
+        UnlockDelay.Action.DELAY_DOWN -> Unit // applied in UnlockDelay.consume()
+    }
+    actions.refresh()
+}
+
+private fun mmss(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+private fun DelayedActions(status: Status, actions: UiActions, onChange: () -> Unit) {
+    var now by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) { now++; delay(1000) } }
+    var askPin by remember { mutableStateOf(false) }
+    val state = remember(now) { UnlockDelay.state() }
+    if (state is UnlockDelay.State.None) return
+    if (status.strict) { UnlockDelay.cancel(); return }
+    Card(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (state) {
+                is UnlockDelay.State.Waiting -> {
+                    Text("Cooling off: ${state.action.label}", fontWeight = FontWeight.Bold)
+                    Text(mmss(state.leftMs), fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                    Text("Take a breath. Do you still want this when the timer ends? Restarting the phone cancels the request.")
+                    OutlinedButton(onClick = { UnlockDelay.cancel(); onChange() }) { Text("Cancel request") }
+                }
+                is UnlockDelay.State.Ready -> {
+                    Text("Ready: ${state.action.label}", fontWeight = FontWeight.Bold)
+                    Text("Confirm with your PIN within ${mmss(state.expiresInMs)}, or the request expires.")
+                    Row {
+                        Button(onClick = { askPin = true }) { Text("Confirm with PIN") }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = { UnlockDelay.cancel(); onChange() }) { Text("Cancel") }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+    if (askPin) {
+        PinDialog(
+            title = "Enter PIN to confirm",
+            onDismiss = { askPin = false },
+            onSuccess = {
+                askPin = false
+                UnlockDelay.consume()?.let { (a, _) -> perform(a, actions) }
+                onChange()
+            }
+        )
+    }
+}
+
+@Composable
+private fun DelaySetting(status: Status, onChange: () -> Unit) {
+    var msg by remember { mutableStateOf<String?>(null) }
+    Section("Unlock delay") {
+        val current = UnlockDelay.delayMinutes
+        Text(
+            "Waiting time before you can stop protection, unlock, or turn off uninstall protection. " +
+                "Making it longer applies at once. Making it shorter needs the current wait."
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            UnlockDelay.CHOICES.forEach { m ->
+                FilterChip(
+                    selected = current == m,
+                    enabled = !status.strict,
+                    onClick = {
+                        if (m != current) {
+                            msg = if (UnlockDelay.changeDelay(m)) "Delay set to ${if (m == 0) "off" else "$m min"}"
+                            else "Shorter delay requested. It applies after the current $current min wait."
+                            onChange()
+                        }
+                    },
+                    label = { Text(if (m == 0) "Off" else "$m") }
+                )
+            }
+        }
+        Text("Minutes. Current: ${if (current == 0) "off" else "$current min"}", style = MaterialTheme.typography.bodySmall)
+        msg?.let { Text(it) }
+    }
+}
+
+@Composable
+private fun UninstallProtectionSection(status: Status, actions: UiActions, onChange: () -> Unit) {
+    Section("Uninstall protection") {
+        when {
+            status.deviceOwner -> Text("On (Device Owner). Remove Device Owner below to turn it off.")
+            status.admin -> {
+                Text("On. Android will not let anyone uninstall SafeGuard.")
+                if (!status.strict) OutlinedButton(
+                    onClick = { request(UnlockDelay.Action.UNINSTALL_OFF, actions, onChange) }
+                ) { Text("Turn off", color = Red) }
+                else Text("Cannot be turned off during strict mode.")
+            }
+            else -> {
+                Text("Off. Anyone can uninstall SafeGuard.")
+                Button(onClick = { actions.requestAdmin(false) }) { Text("Turn on") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UninstallProtectionCard(status: Status, actions: UiActions) {
+    val on = status.admin || status.deviceOwner
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (on) Icons.Filled.Lock else Icons.Filled.LockOpen, null,
+                tint = if (on) Green else Red, modifier = Modifier.size(32.dp)
+            )
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Uninstall protection", fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (on) "On. Android won't let you uninstall SafeGuard."
+                    else "Tap Turn on and accept. After that, Android won't let you uninstall SafeGuard. " +
+                        "To remove it later, turn this off in SafeGuard Settings (PIN + unlock delay).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (!on) Button(onClick = { actions.requestAdmin(false) }) { Text("Turn on") }
+        }
     }
 }

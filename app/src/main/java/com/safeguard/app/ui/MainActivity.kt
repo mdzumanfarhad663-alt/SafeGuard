@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
 
     /** Opening a setting from the checklist for an unfinished step grants a short unlock window. */
     private fun openSetting(intent: Intent, grantSetupWindow: Boolean) {
-        if (grantSetupWindow) PinManager.unlockFor(2 * 60_000L)
+        if (grantSetupWindow && intent.action == Settings.ACTION_VPN_SETTINGS) PinManager.grantVpnSetup()
         try {
             startActivity(intent)
         } catch (e: Exception) {
@@ -103,6 +103,13 @@ class MainActivity : ComponentActivity() {
             openSetting(i, grant)
         }
 
+        override fun deactivateAdmin() {
+            if (!AdminReceiver.deactivate(this@MainActivity)) {
+                Toast.makeText(this@MainActivity, "Could not turn off uninstall protection", Toast.LENGTH_LONG).show()
+            }
+            window.decorView.postDelayed({ bump() }, 500)
+        }
+
         override fun refresh() = bump()
     }
 }
@@ -114,5 +121,6 @@ interface UiActions {
     fun openAccessibility(grant: Boolean)
     fun requestAdmin(grant: Boolean)
     fun openBattery(grant: Boolean)
+    fun deactivateAdmin()
     fun refresh()
 }

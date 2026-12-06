@@ -66,6 +66,15 @@ object PinManager {
         p.edit().putLong("unlock_until", until).apply()
     }
 
+    /** Lets the user reach VPN settings for 2 minutes to set Always-on during setup. */
+    fun grantVpnSetup() {
+        if (StrictMode.isActive()) return
+        p.edit().putLong("vpn_setup_until", System.currentTimeMillis() + 2 * 60_000L).apply()
+    }
+
+    fun vpnSetupActive(): Boolean =
+        !StrictMode.isActive() && p.getLong("vpn_setup_until", 0) > System.currentTimeMillis()
+
     fun lockNow() = p.edit().putLong("unlock_until", 0).apply()
 
     fun unlockedUntil(): Long = p.getLong("unlock_until", 0)

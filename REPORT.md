@@ -1,5 +1,23 @@
 # SafeGuard: Build Report
 
+## v1.2 changes
+
+**Unlock delay (cooling-off period):**
+- Settings > Unlock delay: Off, 5, 15, 30 (default) or 60 minutes.
+- Delayed actions: Stop protection, Unlock 5 min, and Turn off uninstall protection. Tap the action, wait for the timer, then confirm with the PIN within 10 minutes, or the request expires.
+- A longer delay applies at once. A shorter delay must itself wait out the current delay, so the delay cannot be skipped by lowering it.
+- The timer uses the monotonic clock: changing the date or time does not skip it. Restarting the phone cancels the request.
+- Strict mode still blocks all of these actions completely.
+
+**Uninstall protection:**
+- Home card and Settings section with **Turn on**. Turn on opens the Android device admin screen: accept it, and Android will not let anyone uninstall SafeGuard.
+- Turn off is in SafeGuard Settings, behind the PIN and the unlock delay. It is not possible during strict mode, or while SafeGuard is Device Owner.
+
+**Fixes:**
+- Closed a bypass: tapping a Setup checklist button used to unlock **all** protected screens for 2 minutes. Now only the VPN settings page is allowed, only for Always-on setup, and never App info, uninstall or deactivate screens. The battery and accessibility buttons give no unlock.
+- The Android "Activate device admin" screen is always allowed, so uninstall protection can be turned on at any time.
+- Starting strict mode now also requires Always-on VPN (or Device Owner).
+
 ## v1.1 changes
 
 **Strict mode** (Settings > Strict mode, needs PIN to reach Settings):

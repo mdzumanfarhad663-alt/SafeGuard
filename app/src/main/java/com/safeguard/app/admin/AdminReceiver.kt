@@ -22,6 +22,15 @@ class AdminReceiver : DeviceAdminReceiver() {
     companion object {
         private const val TAG = "SG.Admin"
         fun component(ctx: Context) = ComponentName(ctx, AdminReceiver::class.java)
+        /** Turns off uninstall protection. Not possible while SafeGuard is Device Owner. */
+        fun deactivate(ctx: Context): Boolean = try {
+            val dpm = ctx.getSystemService(DevicePolicyManager::class.java)
+            if (dpm == null || dpm.isDeviceOwnerApp(ctx.packageName)) false
+            else { dpm.removeActiveAdmin(component(ctx)); true }
+        } catch (e: Exception) {
+            Log.e(TAG, "deactivate failed", e); false
+        }
+
         fun isActive(ctx: Context): Boolean =
             ctx.getSystemService(DevicePolicyManager::class.java)?.isAdminActive(component(ctx)) == true
     }

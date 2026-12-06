@@ -23,7 +23,7 @@ object StrictMode {
 
     fun init(ctx: Context) { appCtx = ctx.applicationContext }
 
-    private fun bootCount(): Int = try {
+    fun bootCount(): Int = try {
         Settings.Global.getInt(appCtx.contentResolver, Settings.Global.BOOT_COUNT, -1)
     } catch (_: Exception) { -1 }
 
