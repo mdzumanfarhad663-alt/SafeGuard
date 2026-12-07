@@ -44,6 +44,14 @@ class DnsVpnService : VpnService() {
             "94.140.14.14", "94.140.15.15", "76.76.2.0", "76.76.10.0", "45.90.28.0", "45.90.30.0"
         )
 
+        /** Voice/video calling apps excluded from the VPN. */
+        private val CALL_APPS = listOf(
+            "com.whatsapp", "com.whatsapp.w4b", "com.facebook.orca", "com.facebook.mlite",
+            "com.skype.raider", "com.viber.voip", "com.imo.android.imoim", "com.imo.android.imoimbeta",
+            "com.google.android.apps.tachyon", "com.google.android.dialer", "us.zoom.videomeetings",
+            "com.microsoft.teams", "jp.naver.line.android", "com.discord"
+        )
+
         @Volatile var running = false
             private set
         @Volatile var alwaysOn: Boolean? = null
@@ -102,12 +110,17 @@ class DnsVpnService : VpnService() {
                 .addAddress("10.0.0.2", 32)
                 .addDnsServer(VIRTUAL_DNS)
                 .addRoute(VIRTUAL_DNS, 32)
+                .setMtu(1500)
                 .setBlocking(true)
             TRAP_IPS.forEach { b.addRoute(it, 32) }
-            try {
-                b.addDisallowedApplication(packageName)
-            } catch (e: Exception) {
-                Log.w(TAG, "addDisallowedApplication failed", e)
+            if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
+            // Calling apps bypass the tunnel: VPN state breaks their call setup ("Connecting...").
+            (listOf(packageName) + CALL_APPS).forEach { pkg ->
+                try {
+                    b.addDisallowedApplication(pkg)
+                } catch (_: Exception) {
+                    // Package not installed.
+                }
             }
             val fd = b.establish()
             if (fd == null) {
@@ -116,6 +129,7 @@ class DnsVpnService : VpnService() {
                 return
             }
             tun = fd
+            followDefaultNetwork()
             out = FileOutputStream(fd.fileDescriptor)
             pool = Executors.newFixedThreadPool(8)
             running = true
@@ -126,6 +140,28 @@ class DnsVpnService : VpnService() {
             Log.e(TAG, "establish failed", e)
             shutdown()
             stopSelf()
+        }
+    }
+
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** Tells Android which real network carries traffic, so apps see correct network state. */
+    private fun followDefaultNetwork() {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        try {
+            setUnderlyingNetworks(cm.activeNetwork?.let { arrayOf(it) })
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    setUnderlyingNetworks(arrayOf(network))
+                }
+                override fun onLost(network: android.net.Network) {
+                    setUnderlyingNetworks(null)
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) {
+            Log.w(TAG, "network tracking failed", e)
         }
     }
 
@@ -250,6 +286,12 @@ class DnsVpnService : VpnService() {
 
     private fun shutdown() {
         running = false
+        netCallback?.let { cb ->
+            try {
+                getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) { }
+        }
+        netCallback = null
         worker?.interrupt(); worker = null
         pool?.shutdownNow(); pool = null
         try { tun?.close() } catch (_: Exception) { }

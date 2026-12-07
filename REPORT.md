@@ -173,3 +173,10 @@ No app without root or Device Owner can be 100% tamper-proof. Ways around SafeGu
 - Errors: **none**.
 - Kotlin warnings: **none**. One unnecessary-safe-call warning was fixed.
 - Note, not a build warning: `androidx.security:security-crypto 1.1.0-alpha06` is an alpha library, and Google has deprecated it. It works, but a future version could replace it with direct Android Keystore code.
+
+## v1.4 changes — calling fix
+
+- **Fixed:** WhatsApp (and other calling apps) stuck on "Connecting..." while the VPN was active.
+- Calling apps are now excluded from the DNS tunnel: WhatsApp, WhatsApp Business, Messenger, Messenger Lite, Skype, Viber, imo, Google Meet/Duo, Google Phone, Zoom, Teams, LINE, Discord.
+- The VPN now reports the real underlying network (Wi-Fi or mobile data) to Android, is marked as not metered, and uses MTU 1500, so apps see correct network state.
+- Trade-off: those calling apps resolve DNS without the SafeGuard filter. Browsers and all other apps stay filtered.
